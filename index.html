@@ -682,7 +682,7 @@ var patchDoneFiles = new Set();
 var lastDryRunResults = null;
 
 var UNIVERSAL_PATCH_PROMPT = [
-  'Output ONLY patches inside ONE fenced code block (no full files). Put FILE:, markers, and code on separate lines:',
+  'Output ONLY patches inside ONE fenced code block (no full files). Put FILE:, markers, and code on separate lines drop separate patches for each file/s:',
   '',
   'FILE: path/to/file',
   '<<<<<<< SEARCH',
