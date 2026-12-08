@@ -79,7 +79,8 @@ export async function onRequest(context) {
       const res = await gh(`/repos/${owner}/${repoName}/contents/${path}`);
       const data = await res.json();
       if (res.ok) await fillLargeContent(data);
-      return json(data, res.ok ? 200 : res.status);
+      if (!res.ok) return json({ error: (data && data.message) || 'GitHub error', github_status: res.status }, res.status);
+      return json(data);
     }
 
     // ── GITHUB UPLOAD / APPEND ────────────────────────────────────────────────
