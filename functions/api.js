@@ -25,95 +25,12 @@ export async function onRequest(context) {
 
   try {
     const body = await request.json();
-    const { action, repo, path, content, message } = body;
+    const { action, repo, path, content, message, sha } = body;
 
     if (action === 'auth') return json({ ok: true });
 
-    if (!repo && action !== 'cf') {
-      return json({ error: 'No repo specified' }, 400);
-    }
-    const [owner, repoName] = repo ? repo.split('/') : [null, null];
-
-    const gh = (url, opts = {}) =>
-      fetch(`https://api.github.com${url}`, {
-        ...opts,
-        headers: {
-          Authorization: `token ${env.GITHUB_TOKEN}`,
-          'Content-Type': 'application/json',
-          'User-Agent': 'octave-deployer',
-          Accept: 'application/vnd.github.v3+json',
-          ...(opts.headers || {}),
-        },
-      });
-
-    // Files over 1MB come back from the contents API with empty content; load them via the blob API (up to 100MB)
-    const fillLargeContent = async (data) => {
-      if (!data || Array.isArray(data) || !data.sha) return;
-      if (data.content && data.encoding === 'base64') return;
-      const blobRes = await gh(`/repos/${owner}/${repoName}/git/blobs/${data.sha}`);
-      if (!blobRes.ok) return;
-      const blob = await blobRes.json();
-      if (blob.content) {
-        data.content = blob.content;
-        data.encoding = blob.encoding || 'base64';
-      }
-    };
-
-    // ── GITHUB TREE ─────────────────────────────────────────────────────────
-    if (action === 'tree') {
-      if (path) {
-        const res = await gh(`/repos/${owner}/${repoName}/contents/${path}`);
-        const data = await res.json();
-        if (!res.ok) return json({ error: data.message || 'Failed to list folder' }, res.status);
-        const entries = Array.isArray(data) ? data.map(e => ({ name: e.name, path: e.path, type: e.type })) : [];
-        return json({ entries });
-      }
-      let res = await gh(`/repos/${owner}/${repoName}/git/trees/main?recursive=1`);
-      if (!res.ok) res = await gh(`/repos/${owner}/${repoName}/git/trees/master?recursive=1`);
-      const data = await res.json();
-      return json(data);
-    }
-
-    // ── GITHUB GET ──────────────────────────────────────────────────────────
-    if (action === 'get') {
-      const res = await gh(`/repos/${owner}/${repoName}/contents/${path}`);
-      const data = await res.json();
-      if (res.ok) await fillLargeContent(data);
-      if (!res.ok) return json({ error: (data && data.message) || 'GitHub error', github_status: res.status }, res.status);
-      return json(data);
-    }
-
-    // ── GITHUB UPLOAD / APPEND ────────────────────────────────────────────────
-    if (action === 'upload' || action === 'append') {
-      let fileSha = null;
-      let finalContent = content;
-
-      const getRes = await gh(`/repos/${owner}/${repoName}/contents/${path}`);
-      if (getRes.ok) {
-        const existing = await getRes.json();
-        fileSha = existing.sha;
-        if (action === 'append') await fillLargeContent(existing);
-        if (action === 'append') {
-          const existingText = decodeBase64(existing.content);
-          finalContent = existingText + '\n\n' + content;
-        }
-      }
-
-      const encoded = encodeBase64(finalContent);
-
-      const putRes = await gh(`/repos/${owner}/${repoName}/contents/${path}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          message: message || `${action}: ${path}`,
-          content: encoded,
-          ...(fileSha ? { sha: fileSha } : {}),
-        }),
-      });
-
-      const putData = await putRes.json();
-      if (!putRes.ok) throw new Error(putData.message || 'GitHub PUT failed');
-      return json(putData);
-    }
+    const cleanPath = (p) => String(p || '').replace(/^\/+/, '');
+    const encodePath = (p) => cleanPath(p).split('/').map(encodeURIComponent).join('/');
 
     // ── CLOUDFLARE WORKERS ───────────────────────────────────────────────────
     if (action === 'cf') {
@@ -138,7 +55,11 @@ export async function onRequest(context) {
           return json(data);
         } else {
           const script = await res.text();
-          if (!res.ok) return json({ error: 'Failed to fetch worker script' }, res.status);
+          if (!res.ok) {
+            let msg = 'Failed to fetch worker script';
+            try { msg = JSON.parse(script).errors?.[0]?.message || msg; } catch (_) {}
+            return json({ error: msg }, res.status);
+          }
           return json({ script });
         }
       }
@@ -148,9 +69,10 @@ export async function onRequest(context) {
         const isModule = /(?:^|\s|;)export(?:\s+|\{)|(?:^|\s|;)import\s+/.test(script);
 
         if (isModule) {
+          const today = new Date().toISOString().slice(0, 10);
           const metadata = {
             main_module: 'index.js',
-            compatibility_date: '2026-06-22',
+            compatibility_date: today,
           };
 
           const form = new FormData();
@@ -175,7 +97,7 @@ export async function onRequest(context) {
           const text = await res.text();
           if (!res.ok) {
             let msg = 'CF deploy failed';
-            try { msg = JSON.parse(text).errors?.[0]?.message || msg; } catch (e) {}
+            try { msg = JSON.parse(text).errors?.[0]?.message || msg; } catch (_) {}
             return json({ error: msg }, res.status);
           }
           return json({ ok: true });
@@ -192,7 +114,7 @@ export async function onRequest(context) {
           const text = await res.text();
           if (!res.ok) {
             let msg = 'CF deploy failed';
-            try { msg = JSON.parse(text).errors?.[0]?.message || msg; } catch (e) {}
+            try { msg = JSON.parse(text).errors?.[0]?.message || msg; } catch (_) {}
             return json({ error: msg }, res.status);
           }
           return json({ ok: true });
@@ -202,22 +124,27 @@ export async function onRequest(context) {
       return json({ error: 'Unsupported cfOpts.method' }, 400);
     }
 
+    if (!repo) {
+      return json({ error: 'No repo specified' }, 400);
+    }
+    const repoParts = String(repo).trim().split('/');
+    if (repoParts.length !== 2 || !repoParts[0] || !repoParts[1]) {
+      return json({ error: 'Invalid repo format (expected owner/repo)' }, 400);
+    }
+    const [owner, repoName] = repoParts;
+    const encodedOwner = encodeURIComponent(owner);
+    const encodedRepo = encodeURIComponent(repoName);
+
     // ═══════════════════════════════════════════════════════════════════════════
     // ── HUGGING FACE ──────────────────────────────────────────────────────────
     // ═══════════════════════════════════════════════════════════════════════════
-    if (action.startsWith('hf_')) {
+    if (action && action.startsWith('hf_')) {
       const hfToken = env.HF_TOKEN;
       if (!hfToken) {
         return json({ error: 'HF_TOKEN secret not set' }, 500);
       }
 
-      const repoId = repo;
-
-      function encodePath(p) {
-        return p.split('/').map(encodeURIComponent).join('/');
-      }
-
-      const encodedRepoId = repoId.split('/').map(encodeURIComponent).join('/');
+      const encodedRepoId = `${encodedOwner}/${encodedRepo}`;
 
       // Detect repo type (models, datasets, spaces)
       async function getRepoType() {
@@ -233,14 +160,13 @@ export async function onRequest(context) {
         return null;
       }
 
-      let repoType = await getRepoType();
+      const repoType = await getRepoType();
       if (!repoType) {
         return json({
           error: 'HF repo not found or not accessible. Check HF_TOKEN and repo name. If using a Fine-grained token, try a Classic Write token instead.'
         }, 404);
       }
 
-      // URL prefixes
       const resolvePrefix = repoType === 'models'
         ? `https://huggingface.co/${encodedRepoId}`
         : `https://huggingface.co/${repoType}/${encodedRepoId}`;
@@ -249,7 +175,7 @@ export async function onRequest(context) {
 
       // ── HF TREE ─────────────────────────────────────────────────────────────
       if (action === 'hf_tree') {
-        const subPath = path || '';
+        const subPath = cleanPath(path);
 
         async function fetchTree(treePath) {
           const suffix = treePath ? '/' + encodePath(treePath) : '';
@@ -294,7 +220,7 @@ export async function onRequest(context) {
       if (action === 'hf_get') {
         if (!path) return json({ error: 'No path specified' }, 400);
 
-        const filePath = path;
+        const filePath = cleanPath(path);
         const url = `${resolvePrefix}/resolve/main/${encodePath(filePath)}`;
 
         const res = await fetch(url, {
@@ -314,12 +240,7 @@ export async function onRequest(context) {
         }
 
         const arrayBuffer = await res.arrayBuffer();
-        const bytes = new Uint8Array(arrayBuffer);
-        let binary = '';
-        for (let i = 0; i < bytes.length; i++) {
-          binary += String.fromCharCode(bytes[i]);
-        }
-        const base64 = btoa(binary);
+        const base64 = encodeBytesBase64(new Uint8Array(arrayBuffer));
 
         return json({ content: base64, sha: 'hf-' + filePath });
       }
@@ -327,10 +248,11 @@ export async function onRequest(context) {
       // ── HF UPLOAD / APPEND ─────────────────────────────────────────────────
       if (action === 'hf_upload' || action === 'hf_append') {
         if (!path) return json({ error: 'No path specified' }, 400);
-        const filePath = path;
+        if (typeof content !== 'string') return json({ error: 'No content specified' }, 400);
+
+        const filePath = cleanPath(path);
         let finalContent = content;
 
-        // For append: fetch existing content first
         if (action === 'hf_append') {
           try {
             const getRes = await fetch(`${resolvePrefix}/resolve/main/${encodePath(filePath)}`, {
@@ -340,32 +262,38 @@ export async function onRequest(context) {
               const existing = await getRes.text();
               finalContent = existing + '\n\n' + content;
             }
-          } catch (e) {
+          } catch (_) {
             // File might not exist, proceed with new content
           }
         }
 
-        // HF commit endpoint: uses "summary" (not "commit_message") and "files" array with base64 content
+        // Official HF commit endpoint uses NDJSON (application/x-ndjson)
         const commitUrl = `${apiPrefix}/commit/main`;
-
-        const payload = {
-          summary: message || `${action}: ${filePath}`,
-          files: [
-            {
-              path: filePath,
+        const ndjsonBody = [
+          JSON.stringify({
+            key: 'header',
+            value: {
+              summary: message || `${action}: ${filePath}`,
+              description: ''
+            }
+          }),
+          JSON.stringify({
+            key: 'file',
+            value: {
               content: encodeBase64(finalContent),
+              path: filePath,
               encoding: 'base64'
             }
-          ]
-        };
+          })
+        ].join('\n');
 
         const commitRes = await fetch(commitUrl, {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${hfToken}`,
-            'Content-Type': 'application/json',
+            'Content-Type': 'application/x-ndjson',
           },
-          body: JSON.stringify(payload),
+          body: ndjsonBody,
         });
 
         if (!commitRes.ok) {
@@ -374,7 +302,9 @@ export async function onRequest(context) {
           try {
             const errJson = JSON.parse(errText);
             errMsg = errJson.error || errJson.message || errMsg;
-          } catch (e) {}
+          } catch (_) {
+            if (errText) errMsg = errText;
+          }
           return json({ error: errMsg }, commitRes.status);
         }
 
@@ -384,23 +314,158 @@ export async function onRequest(context) {
       return json({ error: 'Unknown HF action' }, 400);
     }
 
+    // ═══════════════════════════════════════════════════════════════════════════
+    // ── GITHUB ────────────────────────────────────────────────────────────────
+    // ═══════════════════════════════════════════════════════════════════════════
+    if (!env.GITHUB_TOKEN) {
+      return json({ error: 'GITHUB_TOKEN secret not set' }, 500);
+    }
+
+    const gh = (url, opts = {}) =>
+      fetch(`https://api.github.com${url}`, {
+        ...opts,
+        headers: {
+          Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+          'Content-Type': 'application/json',
+          'User-Agent': 'octave-deployer',
+          Accept: 'application/vnd.github.v3+json',
+          ...(opts.headers || {}),
+        },
+      });
+
+    // Files over 1MB come back from the contents API with empty content; load them via the blob API (up to 100MB)
+    const fillLargeContent = async (data) => {
+      if (!data || Array.isArray(data) || !data.sha) return;
+      if (data.size === 0 || (data.content && data.encoding === 'base64')) return;
+      const blobRes = await gh(`/repos/${encodedOwner}/${encodedRepo}/git/blobs/${data.sha}`);
+      if (!blobRes.ok) return;
+      const blob = await blobRes.json();
+      if (blob.content) {
+        data.content = blob.content;
+        data.encoding = blob.encoding || 'base64';
+      }
+    };
+
+    // ── GITHUB TREE ─────────────────────────────────────────────────────────
+    if (action === 'tree') {
+      if (path) {
+        const res = await gh(`/repos/${encodedOwner}/${encodedRepo}/contents/${encodePath(path)}`);
+        const data = await res.json();
+        if (!res.ok) return json({ error: data.message || 'Failed to list folder' }, res.status);
+        const entries = Array.isArray(data) ? data.map(e => ({ name: e.name, path: e.path, type: e.type })) : [];
+        return json({ entries });
+      }
+      let res = await gh(`/repos/${encodedOwner}/${encodedRepo}/git/trees/main?recursive=1`);
+      if (!res.ok) res = await gh(`/repos/${encodedOwner}/${encodedRepo}/git/trees/master?recursive=1`);
+      if (!res.ok) {
+        const repoRes = await gh(`/repos/${encodedOwner}/${encodedRepo}`);
+        if (repoRes.ok) {
+          const repoData = await repoRes.json();
+          if (repoData.default_branch && repoData.default_branch !== 'main' && repoData.default_branch !== 'master') {
+            res = await gh(`/repos/${encodedOwner}/${encodedRepo}/git/trees/${encodeURIComponent(repoData.default_branch)}?recursive=1`);
+          }
+        }
+      }
+      const data = await res.json();
+      if (!res.ok) return json({ error: data.message || 'Failed to load repository tree' }, res.status);
+      return json(data);
+    }
+
+    // ── GITHUB GET ──────────────────────────────────────────────────────────
+    if (action === 'get') {
+      if (!path) return json({ error: 'No path specified' }, 400);
+      const res = await gh(`/repos/${encodedOwner}/${encodedRepo}/contents/${encodePath(path)}`);
+      const data = await res.json();
+      if (res.ok) await fillLargeContent(data);
+      if (!res.ok) return json({ error: (data && data.message) || 'GitHub error', github_status: res.status }, res.status);
+      return json(data);
+    }
+
+    // ── GITHUB UPLOAD / APPEND ──────────────────────────────────────────────
+    if (action === 'upload' || action === 'append') {
+      if (!path) return json({ error: 'No path specified' }, 400);
+      if (typeof content !== 'string') return json({ error: 'No content specified' }, 400);
+
+      const targetPath = cleanPath(path);
+      const encodedTarget = encodePath(targetPath);
+      let fileSha = sha || null;
+      let finalContent = content;
+
+      const getRes = await gh(`/repos/${encodedOwner}/${encodedRepo}/contents/${encodedTarget}`);
+      if (getRes.ok) {
+        const existing = await getRes.json();
+        fileSha = existing.sha;
+        if (action === 'append') {
+          await fillLargeContent(existing);
+          const existingText = existing.content ? decodeBase64(existing.content) : '';
+          finalContent = existingText ? (existingText + '\n\n' + content) : content;
+        }
+      }
+
+      const encoded = encodeBase64(finalContent);
+
+      const putRes = await gh(`/repos/${encodedOwner}/${encodedRepo}/contents/${encodedTarget}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          message: message || `${action}: ${targetPath}`,
+          content: encoded,
+          ...(fileSha ? { sha: fileSha } : {}),
+        }),
+      });
+
+      let putData = {};
+      try { putData = await putRes.json(); } catch (_) {}
+
+      if (!putRes.ok) {
+        const ghMsg = putData.message || 'GitHub PUT failed';
+        const isWorkflow = /^\.github\/workflows\//i.test(targetPath);
+
+        if (isWorkflow && (putRes.status === 404 || putRes.status === 403 || putRes.status === 422)) {
+          return json({
+            error: `Cannot update workflow "${targetPath}" (GitHub ${putRes.status}: ${ghMsg}). Update GITHUB_TOKEN to include "workflow" scope (Classic PAT) or "Workflows: Read and write" + "Contents: Read and write" (Fine-grained PAT).`,
+            github_status: putRes.status,
+          }, putRes.status);
+        }
+
+        if (putRes.status === 404) {
+          return json({
+            error: `GitHub 404 Not Found saving "${targetPath}". Check that "${owner}/${repoName}" exists and GITHUB_TOKEN has write access ("repo" scope or "Contents: Read and write").`,
+            github_status: 404,
+          }, 404);
+        }
+
+        return json({
+          error: `${ghMsg} (HTTP ${putRes.status})`,
+          github_status: putRes.status,
+        }, putRes.status);
+      }
+
+      return json(putData);
+    }
+
     return json({ error: 'Unknown action' }, 400);
   } catch (e) {
-    return json({ error: e.message }, 500);
+    return json({ error: e.message || 'Server error' }, 500);
   }
 }
 
-// UTF-8 safe base64 encode
-function encodeBase64(str) {
-  const bytes = new TextEncoder().encode(str);
+// Chunked UTF-8 safe base64 encode
+function encodeBytesBase64(bytes) {
   let binary = '';
-  for (const b of bytes) binary += String.fromCharCode(b);
+  const chunk = 8192;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
   return btoa(binary);
+}
+
+function encodeBase64(str) {
+  return encodeBytesBase64(new TextEncoder().encode(str));
 }
 
 // UTF-8 safe base64 decode
 function decodeBase64(b64) {
-  const binary = atob(b64.replace(/\s/g, ''));
+  const binary = atob(String(b64 || '').replace(/\s/g, ''));
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return new TextDecoder().decode(bytes);
