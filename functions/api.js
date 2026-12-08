@@ -46,6 +46,19 @@ export async function onRequest(context) {
         },
       });
 
+    // Files over 1MB come back from the contents API with empty content; load them via the blob API (up to 100MB)
+    const fillLargeContent = async (data) => {
+      if (!data || Array.isArray(data) || !data.sha) return;
+      if (data.content && data.encoding === 'base64') return;
+      const blobRes = await gh(`/repos/${owner}/${repoName}/git/blobs/${data.sha}`);
+      if (!blobRes.ok) return;
+      const blob = await blobRes.json();
+      if (blob.content) {
+        data.content = blob.content;
+        data.encoding = blob.encoding || 'base64';
+      }
+    };
+
     // ── GITHUB TREE ─────────────────────────────────────────────────────────
     if (action === 'tree') {
       if (path) {
@@ -65,7 +78,8 @@ export async function onRequest(context) {
     if (action === 'get') {
       const res = await gh(`/repos/${owner}/${repoName}/contents/${path}`);
       const data = await res.json();
-      return json(data);
+      if (res.ok) await fillLargeContent(data);
+      return json(data, res.ok ? 200 : res.status);
     }
 
     // ── GITHUB UPLOAD / APPEND ────────────────────────────────────────────────
@@ -77,6 +91,7 @@ export async function onRequest(context) {
       if (getRes.ok) {
         const existing = await getRes.json();
         fileSha = existing.sha;
+        if (action === 'append') await fillLargeContent(existing);
         if (action === 'append') {
           const existingText = decodeBase64(existing.content);
           finalContent = existingText + '\n\n' + content;
