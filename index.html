@@ -187,6 +187,7 @@ body::after{width:260px;height:260px;background:rgba(100,223,223,0.08);bottom:-7
 .patch-result-box{margin-top:10px;padding:10px;border-radius:11px;background:rgba(255,255,255,0.03);border:1px solid var(--border);font-size:12px;line-height:1.5}
 .patch-result-box .ok-line{color:var(--success);font-weight:700;font-family:var(--mono);font-size:11.5px;word-break:break-all}
 .patch-result-box .bad-line{color:var(--error);font-weight:700;font-family:var(--mono);font-size:11.5px;word-break:break-all}
+.patch-result-box .bad-reason{color:var(--dim);font-family:var(--mono);font-size:10.5px;margin:2px 0 6px 14px;line-height:1.4;word-break:break-word}
 .patch-result-box .res-head{font-weight:700;margin:6px 0 3px}
 .patch-card-actions{margin-top:7px;display:flex;gap:6px;flex-wrap:wrap}
 .diff-box{margin-top:8px;background:#080910;border:1px solid var(--border);border-radius:8px;padding:7px 8px;font-family:var(--mono);font-size:10.5px;line-height:1.45;max-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-all}
@@ -236,8 +237,8 @@ body::after{width:260px;height:260px;background:rgba(100,223,223,0.08);bottom:-7
 @keyframes spin{to{transform:rotate(360deg)}}
 
 /* TOAST */
-#toast{position:fixed;top:64px;left:12px;right:12px;z-index:999;background:rgba(18,20,34,0.95);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--border);border-radius:14px;padding:12px 15px;font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:9px;box-shadow:0 12px 36px rgba(0,0,0,0.6);transform:translateY(-14px);opacity:0;transition:transform 0.26s cubic-bezier(0.34,1.56,0.64,1),opacity 0.2s;pointer-events:none}
-#toast.show{transform:translateY(0);opacity:1}
+#toast{position:fixed;top:64px;left:12px;right:12px;z-index:999;background:rgba(18,20,34,0.96);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--border);border-radius:14px;padding:12px 15px;font-size:13px;font-weight:600;line-height:1.4;display:flex;align-items:center;gap:9px;box-shadow:0 12px 36px rgba(0,0,0,0.6);transform:translateY(-14px);opacity:0;transition:transform 0.26s cubic-bezier(0.34,1.56,0.64,1),opacity 0.2s;pointer-events:none;word-break:break-word}
+#toast.show{transform:translateY(0);opacity:1;pointer-events:auto;cursor:pointer}
 #toast.ok{border-color:rgba(74,222,128,0.38);color:var(--success)}
 #toast.bad{border-color:rgba(251,113,133,0.38);color:var(--error)}
 
@@ -383,7 +384,7 @@ body::after{width:260px;height:260px;background:rgba(100,223,223,0.08);bottom:-7
   </button>
 
   <div class="action-bar hidden" id="bar-view">
-    <button class="btn-ghost" onclick="openAppendSheet()">
+    <button class="btn-ghost" id="bar-append-btn" onclick="openAppendSheet()">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
         <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
       </svg>
@@ -632,7 +633,7 @@ body::after{width:260px;height:260px;background:rgba(100,223,223,0.08);bottom:-7
   </div>
 </div>
 
-<div id="toast"></div>
+<div id="toast" onclick="this.classList.remove('show')"></div>
 
 <script data-cfasync="false">
 'use strict';
@@ -686,6 +687,14 @@ var UNIVERSAL_PATCH_PROMPT = [
   'full new file content',
   '>>>>>>> REPLACE'
 ].join('\n');
+
+function escHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 function getAction(name) {
   return currentMode === 'github' ? name : 'hf_' + name;
@@ -764,6 +773,12 @@ function bootApp() {
   else openRepoSheet();
 }
 
+async function parseJsonSafe(r) {
+  var raw = await r.text();
+  try { return JSON.parse(raw); }
+  catch(_) { return { error: raw || ('HTTP ' + r.status) }; }
+}
+
 async function api(body) {
   var r = await fetch('/api', {
     method: 'POST',
@@ -771,9 +786,9 @@ async function api(body) {
     body: JSON.stringify(Object.assign({}, body, { repo: getCurrentRepo() }))
   });
   if (r.status === 401) { localStorage.removeItem(K_PW); location.reload(); }
-  var d = await r.json();
+  var d = await parseJsonSafe(r);
   if (!r.ok) {
-    var err = new Error(d.error || 'API error');
+    var err = new Error(d.error || ('API error (' + r.status + ')'));
     err.status = r.status;
     throw err;
   }
@@ -793,7 +808,7 @@ async function loadTree() {
     latestTreeFlat = flat.slice();
     buildTree(flat, wrap);
   } catch(e) {
-    wrap.innerHTML = '<div class="tree-loading" style="color:var(--error)">Error: ' + e.message + '</div>';
+    wrap.innerHTML = '<div class="tree-loading" style="color:var(--error)">Error: ' + escHtml(e.message) + '</div>';
   }
 }
 
@@ -815,8 +830,8 @@ async function fillTruncatedTree(flat) {
       var data = await api({ action: getAction('tree'), path: dirPath });
       var entries = data.entries || data.tree || [];
       entries.forEach(function(entry) {
-        var fullPath = dirPath + '/' + (entry.name || entry.path);
-        if (known[fullPath]) return;
+        var fullPath = entry.path || (dirPath + '/' + entry.name);
+        if (!fullPath || known[fullPath]) return;
         known[fullPath] = true;
         var type = entry.type === 'dir' || entry.type === 'tree' ? 'tree' : 'blob';
         flat.push({ path: fullPath, type: type });
@@ -863,7 +878,7 @@ function renderLevel(obj, el) {
     var checkHtml = isDir ? '' : '<span class="t-check" style="display:' + (massCopyMode ? 'flex' : 'none') + '"><input type="checkbox"></span>';
     row.innerHTML = checkHtml
       + '<span class="t-icon">' + fileIconSvg(ext, isDir, false) + '</span>'
-      + '<span class="t-name">' + name + '</span>'
+      + '<span class="t-name">' + escHtml(name) + '</span>'
       + (isDir ? '<span class="t-chevron"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>' : '');
     el.appendChild(row);
 
@@ -925,7 +940,14 @@ function attachGestures(row, path, name) {
   });
 }
 
+function resetFileLoadingSpinner(label) {
+  var el = document.getElementById('fv-loading');
+  el.innerHTML = '<div class="spin"></div><div>' + escHtml(label || 'Loading file...') + '</div>';
+  el.classList.remove('hidden');
+}
+
 async function openFile(path, name) {
+  cfEditingWorker = null; cfWorkerScript = null;
   curFile = path; curSha = null; curOrigContent = '';
   fnrClearAllBoxes();
   closeFnR();
@@ -937,9 +959,11 @@ async function openFile(path, name) {
   document.getElementById('file-view').classList.remove('hidden');
   document.getElementById('fab').classList.add('hidden');
   document.getElementById('bar-masscopy').classList.add('hidden');
+  document.getElementById('bar-append-btn').style.display = 'flex';
   document.getElementById('fv-name').textContent = name;
   document.getElementById('fv-path').textContent = path;
-  document.getElementById('fv-loading').classList.remove('hidden');
+  document.getElementById('fv-lines').textContent = '';
+  resetFileLoadingSpinner('Loading file...');
   document.getElementById('fv-content').classList.add('hidden');
   document.getElementById('fv-msg').value = 'Update ' + name;
   document.getElementById('fnr-toggle-btn').style.display = 'none';
@@ -948,11 +972,12 @@ async function openFile(path, name) {
   var binExts = ['png','jpg','jpeg','gif','ico','woff','woff2','ttf','mp3','mp4','zip','pdf'];
   if (binExts.indexOf(name.split('.').pop().toLowerCase()) !== -1) {
     document.getElementById('fv-loading').classList.add('hidden');
-    document.getElementById('fv-code').textContent = '[Binary file - preview not available]';
+    document.getElementById('fv-textarea').value = '';
+    document.getElementById('fv-code').textContent = '[Binary file - preview and editing not available]';
     document.getElementById('fv-content').classList.remove('hidden');
     document.getElementById('fv-view').classList.remove('hidden');
     document.getElementById('fv-edit').classList.add('hidden');
-    showBar('view');
+    showBar('none');
     return;
   }
   try {
@@ -969,7 +994,7 @@ async function openFile(path, name) {
     document.getElementById('fv-content').classList.remove('hidden');
     showBar('view');
   } catch(e) {
-    document.getElementById('fv-loading').innerHTML = '<div style="color:var(--error)">Error: ' + e.message + '</div>';
+    document.getElementById('fv-loading').innerHTML = '<div style="color:var(--error)">Error: ' + escHtml(e.message) + '</div>';
   }
 }
 
@@ -982,12 +1007,16 @@ function backToTree() {
   if (massCopyMode) document.getElementById('bar-masscopy').classList.remove('hidden');
   document.getElementById('fnr-toggle-btn').style.display = 'none';
   showBar('none');
-  cancelEdit();
+  document.getElementById('fv-view').classList.remove('hidden');
+  document.getElementById('fv-edit').classList.add('hidden');
   curFile = null; curSha = null; curOrigContent = '';
+  cfEditingWorker = null; cfWorkerScript = null;
 }
 
 function enterEdit() {
   fnrClearAllBoxes();
+  document.getElementById('fv-textarea').value = curOrigContent;
+  updateLineCount(curOrigContent);
   document.getElementById('fv-view').classList.add('hidden');
   document.getElementById('fv-edit').classList.remove('hidden');
   document.getElementById('fnr-toggle-btn').style.display = 'flex';
@@ -997,13 +1026,16 @@ function enterEdit() {
 function cancelEdit() {
   fnrClearAllBoxes();
   closeFnR();
+  document.getElementById('fv-textarea').value = curOrigContent;
+  updateLineCount(curOrigContent);
   document.getElementById('fv-view').classList.remove('hidden');
   document.getElementById('fv-edit').classList.add('hidden');
   document.getElementById('fnr-toggle-btn').style.display = 'none';
-  if (curFile) showBar('view');
+  if (curFile || cfEditingWorker) showBar('view');
 }
 
 async function commitFile() {
+  if (cfEditingWorker && !curFile) { await commitCfWorker(); return; }
   var content = document.getElementById('fv-textarea').value;
   var msg     = document.getElementById('fv-msg').value || ('Update ' + curFile);
   var btn     = document.getElementById('commit-btn');
@@ -1013,6 +1045,7 @@ async function commitFile() {
     toast('Committed successfully', 'ok');
     curOrigContent = content;
     document.getElementById('fv-code').textContent = content;
+    updateLineCount(content);
     if (res && res.content && res.content.sha) {
       curSha = res.content.sha;
     } else {
@@ -1024,7 +1057,8 @@ async function commitFile() {
 }
 
 function copyFileContent() {
-  var text = document.getElementById('fv-textarea').value || document.getElementById('fv-code').textContent;
+  var isEditing = !document.getElementById('fv-edit').classList.contains('hidden');
+  var text = isEditing ? document.getElementById('fv-textarea').value : document.getElementById('fv-code').textContent;
   copyTextSafe(text, 'Copied to clipboard');
 }
 
@@ -1136,7 +1170,6 @@ function extractSymbolsFromCode(filePath, code) {
         out.push(ln + trimmed.split('{')[0].trim());
       }
     } else {
-      // JS / TS / JSX / TSX / general C-like
       if (/^(?:export\s+(?:default\s+)?)?(?:async\s+)?function\*?\s+[a-zA-Z0-9_$]+\s*\(/.test(trimmed)) {
         out.push(ln + trimmed.split('{')[0].trim());
       } else if (/^(?:export\s+(?:default\s+)?)?class\s+[a-zA-Z0-9_$]+/.test(trimmed)) {
@@ -1196,21 +1229,19 @@ function isSafeRepoPath(p) {
   if (p.startsWith('/') || p.startsWith('\\')) return false;
   var parts = p.split('/');
   for (var i = 0; i < parts.length; i++) {
-    if (parts[i] === '..' || parts[i] === '.') return false;
+    if (parts[i] === '' || parts[i] === '..' || parts[i] === '.') return false;
   }
   return true;
 }
 
 // Safe sanitizer: strips outer code fence and splits ONLY an inline "FILE: path <<<<<<< MARKER" header.
-// Never touches payload lines, indentation, or words like INSERT/REPLACE inside code.
 function sanitizeRawPatchText(rawText) {
   var text = normNL(rawText || '');
   text = text.replace(/^\s*```[a-zA-Z0-9_-]*\s*\n/, '').replace(/\n```\s*$/, '');
-  // Multiple per-file code blocks: drop fence lines that sit between a closed block and the next FILE: header
   text = text.replace(/\n[ \t]*```[ \t]*\n+(?:[ \t]*\n)*[ \t]*```[a-zA-Z0-9_-]*[ \t]*(?=\n)/g, '\n');
   text = text.replace(/(>{5,}[ \t]*(?:REPLACE|INSERT|NEW_FILE|END)[ \t]*)\n[ \t]*```[a-zA-Z0-9_-]*[ \t]*(?=\n|$)/gi, '$1');
-  text = text.replace(/^[ \t]*```[a-zA-Z0-9_-]*[ \t]*\n(?=[ \t]*(?:\/\/\s*|#\s*|\*\*)?FILE\s*:)/gmi, '');
-  text = text.replace(/^((?:\/\/\s*|#\s*|\*\*)?FILE\s*:\s*[^\n<]+?)[ \t]+(<{5,}[ \t]*(?:SEARCH|INSERT_AFTER|INSERT_BEFORE|INSERT|NEW_FILE)\b.*)$/gmi, '$1\n$2');
+  text = text.replace(/^[ \t]*```[a-zA-Z0-9_-]*[ \t]*\n(?=[ \t]*(?:\/\/\s*|#+\s*|-\s*|\*\*)?FILE\s*:)/gmi, '');
+  text = text.replace(/^((?:\/\/\s*|#+\s*|-\s*|\*\*)?FILE\s*:(?:\*\*)?\s*[^\n<]+?)[ \t]+(<{5,}[ \t]*(?:SEARCH|INSERT_AFTER|INSERT_BEFORE|INSERT|NEW_FILE)\b.*)$/gmi, '$1\n$2');
   return text;
 }
 
@@ -1225,6 +1256,7 @@ function parseUniversalPatches(rawText) {
     if (!filesMap[path]) {
       filesMap[path] = {
         path: path,
+        rawPath: path,
         isNew: !!isNew,
         hunks: [],
         parseErrors: []
@@ -1239,11 +1271,14 @@ function parseUniversalPatches(rawText) {
   while (i < lines.length) {
     var trimmed = lines[i].trim();
 
-    var fileMatch = trimmed.match(/^(?:\/\/\s*|#\s*|\*\*)?FILE\s*:\s*`?([^`\*\r\n]+?)`?(?:\*\*)?$/i);
+    var fileMatch = trimmed.match(/^(?:\/\/\s*|#+\s*|-\s*|\*\*)?FILE\s*:(?:\*\*)?\s*`?([^`\*\r\n]+?)`?(?:\*\*)?$/i);
     if (fileMatch) {
       var rawPath = fileMatch[1].trim();
       var isNewFlag = /\(\s*NEW\s*\)$/i.test(rawPath);
-      var cleanPath = rawPath.replace(/\s*\(\s*NEW\s*\)$/i, '').trim();
+      var cleanPath = rawPath
+        .replace(/\s*\(\s*NEW\s*\)$/i, '')
+        .trim()
+        .replace(/^(?:\.\/)+/, '');
       currentFile = cleanPath;
       ensureFile(cleanPath, isNewFlag);
       if (!isSafeRepoPath(cleanPath)) {
@@ -1277,8 +1312,7 @@ function parseUniversalPatches(rawText) {
           i++;
           break;
         }
-        // Stop if another FILE: or <<<<<<< starts unexpectedly (unclosed block)
-        if (/^(?:\/\/\s*|#\s*|\*\*)?FILE\s*:/i.test(t) || /^<{5,}[ \t]*(?:SEARCH|INSERT_AFTER|INSERT_BEFORE|INSERT|NEW_FILE)\b/i.test(t)) {
+        if (/^(?:\/\/\s*|#+\s*|-\s*|\*\*)?FILE\s*:/i.test(t) || /^<{5,}[ \t]*(?:SEARCH|INSERT_AFTER|INSERT_BEFORE|INSERT|NEW_FILE)\b/i.test(t)) {
           break;
         }
         blockLines.push(lines[i]);
@@ -1290,12 +1324,20 @@ function parseUniversalPatches(rawText) {
         continue;
       }
 
-      // Find the LAST ======= separator line inside blockLines (protects against ===== inside markdown/ini search text)
+      // Prefer exact 7-char ======= separator; fall back to 5+ equals only if none found
       var sepIndex = -1;
-      for (var s = blockLines.length - 1; s >= 0; s--) {
-        if (/^={7}[ \t]*$/.test(blockLines[s].trim()) || /^={5,}[ \t]*$/.test(blockLines[s].trim())) {
+      for (var s = 0; s < blockLines.length; s++) {
+        if (/^={7}[ \t]*$/.test(blockLines[s].trim())) {
           sepIndex = s;
           break;
+        }
+      }
+      if (sepIndex === -1) {
+        for (var s2 = blockLines.length - 1; s2 >= 0; s2--) {
+          if (/^={5,}[ \t]*$/.test(blockLines[s2].trim())) {
+            sepIndex = s2;
+            break;
+          }
         }
       }
 
@@ -1358,8 +1400,9 @@ function previewParsedPatch() {
     totalHunks += item.hunks.length;
     if (item.parseErrors.length > 0 || item.hunks.length === 0) hasSyntaxErrors = true;
 
+    var isDone = patchDoneFiles.has(item.path) || patchDoneFiles.has(item.rawPath);
     var fileCard = document.createElement('div');
-    fileCard.className = 'patch-file-card' + (item.parseErrors.length ? ' has-error' : (patchDoneFiles.has(item.path) ? ' is-done' : ''));
+    fileCard.className = 'patch-file-card' + (item.parseErrors.length ? ' has-error' : (isDone ? ' is-done' : ''));
     fileCard.id = 'patch-card-' + idx;
 
     var head = document.createElement('div');
@@ -1374,7 +1417,7 @@ function previewParsedPatch() {
     if (item.parseErrors.length) {
       badge.className = 'patch-badge err';
       badge.textContent = 'Syntax Error';
-    } else if (patchDoneFiles.has(item.path)) {
+    } else if (isDone) {
       badge.className = 'patch-badge verified';
       badge.textContent = 'Committed';
     } else {
@@ -1617,7 +1660,6 @@ function buildAutoFixPromptForFile(filePath, errorMessage, failedSearch, remoteC
   if (lines.length <= 120) {
     snippet = lines.map(function(l, idx) { return (idx + 1) + ': ' + l; }).join('\n');
   } else {
-    // Find best matching line in remote file using keywords from failedSearch
     var tokens = (failedSearch || '').split(/[^a-zA-Z0-9_$]+/).filter(function(t) { return t.length >= 4; });
     var bestLine = 0;
     var bestScore = -1;
@@ -1665,7 +1707,12 @@ async function executeDryRunPhase() {
     var card = document.getElementById('patch-card-' + i);
     var badge = document.getElementById('patch-badge-' + i);
 
-    if (patchDoneFiles.has(item.path)) {
+    if (patchDoneFiles.has(item.path) || patchDoneFiles.has(item.rawPath)) {
+      if (card) {
+        while (card.children.length > 1) card.removeChild(card.lastChild);
+        card.classList.remove('has-error', 'has-warn');
+        card.classList.add('is-done');
+      }
       if (badge) { badge.className = 'patch-badge verified'; badge.textContent = 'Already Committed'; }
       results.push({ item: item, skipped: true, ok: true });
       continue;
@@ -1695,7 +1742,6 @@ async function executeDryRunPhase() {
       existsOnRemote = true;
     } catch(e1) {
       fetchErr = e1;
-      // Bare filename (e.g. "index.html") that lives in a subfolder: resolve it from the repo tree
       if (e1.status === 404 && !isNewRequested) {
         var suffix = '/' + item.path;
         var matches = (latestTreeFlat || []).filter(function(n) {
@@ -1724,7 +1770,9 @@ async function executeDryRunPhase() {
         remoteCode = '';
       } else {
         allOk = false;
-        var errMsg = fetchErr.status === 404 ? ('GitHub 404 for "' + item.path + '" in repo "' + (getCurrentRepo() || '?') + '" (' + (fetchErr.message || 'Not Found') + '). Check the selected repo and full path, or add (NEW) to create.') : fetchErr.message;
+        var errMsg = fetchErr.status === 404
+          ? ('GitHub 404 for "' + item.path + '" in repo "' + (getCurrentRepo() || '?') + '" (' + (fetchErr.message || 'Not Found') + '). Check the selected repo and full path, or add (NEW) to create.')
+          : fetchErr.message;
         var feObj = { item: item, ok: false, error: errMsg, failedSearch: '', remoteCode: '' };
         renderCardResult(card, badge, feObj);
         results.push(feObj);
@@ -1782,21 +1830,20 @@ async function executeDryRunPhase() {
 
 function renderCardResult(card, badge, res) {
   if (!card || !badge) return;
-  // Clear previous dynamic children after head
   while (card.children.length > 1) card.removeChild(card.lastChild);
   card.classList.remove('has-error', 'has-warn', 'is-done');
 
   if (!res.ok) {
     card.classList.add('has-error');
     badge.className = 'patch-badge err';
-    badge.textContent = 'Failed';
+    badge.textContent = res.badgeLabel || 'Failed';
 
     var errDiv = document.createElement('div');
     errDiv.className = 'patch-err-msg';
     errDiv.textContent = res.error;
     card.appendChild(errDiv);
 
-    if (res.remoteCode !== undefined) {
+    if (res.remoteCode !== undefined && !res.isCommitError) {
       var actRow = document.createElement('div');
       actRow.className = 'patch-card-actions';
       var fixBtn = document.createElement('button');
@@ -1825,7 +1872,6 @@ function renderCardResult(card, badge, res) {
     badge.textContent = res.maxTier >= 3 ? ('Verified (Fuzzy T' + res.maxTier + ')') : 'Verified';
   }
 
-  // Render inline before/after diff preview
   if (res.edits && res.edits.length) {
     var diffBox = document.createElement('div');
     diffBox.className = 'diff-box';
@@ -1930,15 +1976,29 @@ function renderPatchResultBox(committed, failed) {
       l.className = 'bad-line';
       l.textContent = '✗ ' + f.item.path;
       box.appendChild(l);
+      if (f.error) {
+        var r = document.createElement('div');
+        r.className = 'bad-reason';
+        r.textContent = f.error;
+        box.appendChild(r);
+      }
     });
-    var row = document.createElement('div');
-    row.className = 'patch-card-actions';
-    var btn = document.createElement('button');
-    btn.className = 'mini-pill-btn warn';
-    btn.textContent = 'Copy Fix Prompt for Failed';
-    btn.onclick = function() { copyTextSafe(buildCombinedFixPrompt(failed), 'Copied fix prompt for ' + failed.length + ' failed file' + (failed.length > 1 ? 's' : '')); };
-    row.appendChild(btn);
-    box.appendChild(row);
+    var patchFailures = failed.filter(function(f) { return !f.isCommitError; });
+    if (patchFailures.length) {
+      var row = document.createElement('div');
+      row.className = 'patch-card-actions';
+      var btn = document.createElement('button');
+      btn.className = 'mini-pill-btn warn';
+      btn.textContent = 'Copy Fix Prompt for Failed';
+      btn.onclick = function() {
+        copyTextSafe(
+          buildCombinedFixPrompt(patchFailures),
+          'Copied fix prompt for ' + patchFailures.length + ' failed file' + (patchFailures.length > 1 ? 's' : '')
+        );
+      };
+      row.appendChild(btn);
+      box.appendChild(row);
+    }
   }
 }
 
@@ -1958,7 +2018,6 @@ async function applyAllPatches() {
   btnTxt.textContent = 'Dry-Running All Files...';
   clearPatchResultBox();
 
-  // Phase 1: dry-run every file. Each file is independent: failures never block other files.
   var check = await executeDryRunPhase();
   var okResults = check.results.filter(function(r) { return r.ok && !r.skipped; });
   var failedDry = check.results.filter(function(r) { return !r.ok; });
@@ -1966,11 +2025,10 @@ async function applyAllPatches() {
   if (!okResults.length) {
     resetBtns();
     if (failedDry.length) renderPatchResultBox([], failedDry);
-    toast(failedDry.length ? 'Nothing committed: all files failed. Tap Copy Fix Prompt.' : 'Nothing to commit', 'bad');
+    toast(failedDry.length ? 'Nothing committed: all files failed. See error details below.' : 'Nothing to commit', 'bad');
     return;
   }
 
-  // Size sanity check (>30% shrink guard)
   var warnings = okResults.filter(function(r) { return r.sizeWarn; });
   if (warnings.length > 0) {
     var warnList = warnings.map(function(w) { return w.item.path + ': ' + w.sizeWarn; }).join('\n');
@@ -1980,7 +2038,6 @@ async function applyAllPatches() {
     }
   }
 
-  // Unsaved open-editor guard
   if (curFile) {
     var openTarget = okResults.find(function(r) { return r.item.path === curFile; });
     if (openTarget) {
@@ -1994,7 +2051,6 @@ async function applyAllPatches() {
     }
   }
 
-  // Phase 2: commit every verified file
   var customMsg = document.getElementById('patch-msg').value.trim();
   var committed = [];
   var failed = failedDry.slice();
@@ -2022,15 +2078,18 @@ async function applyAllPatches() {
 
       var uploadRes = await api(payload);
       patchDoneFiles.add(res.item.path);
+      if (res.item.rawPath) patchDoneFiles.add(res.item.rawPath);
       committed.push(res);
 
-      if (card) card.classList.add('is-done');
+      if (card) {
+        card.classList.remove('has-error', 'has-warn');
+        card.classList.add('is-done');
+      }
       if (badge) {
         badge.className = 'patch-badge verified';
         badge.textContent = res.fileSha ? 'Patched' : 'Created';
       }
 
-      // Update live viewer/editor & refresh curSha if open file was patched
       if (curFile === res.item.path) {
         curOrigContent = res.patchedText;
         document.getElementById('fv-textarea').value = res.patchedText;
@@ -2043,9 +2102,17 @@ async function applyAllPatches() {
         }
       }
     } catch(e) {
-      if (card) card.classList.add('has-error');
-      if (badge) { badge.className = 'patch-badge err'; badge.textContent = 'Commit Failed'; }
-      failed.push({ item: res.item, ok: false, error: 'Commit failed: ' + e.message, failedSearch: '', remoteCode: res.originalCode || '' });
+      var commitFail = {
+        item: res.item,
+        ok: false,
+        isCommitError: true,
+        badgeLabel: 'Commit Failed',
+        error: e.message,
+        failedSearch: '',
+        remoteCode: res.originalCode || ''
+      };
+      renderCardResult(card, badge, commitFail);
+      failed.push(commitFail);
     }
   }
 
@@ -2058,18 +2125,20 @@ async function applyAllPatches() {
     toast('Patched ' + n + ' file' + (n > 1 ? 's' : '') + '!', 'ok');
     setTimeout(function() { closeSheet('patch-sheet-bg'); }, 1600);
   } else {
-    toast(n + ' committed, ' + failed.length + ' failed — see summary below', 'bad');
+    toast(n + ' committed, ' + failed.length + ' failed — see error details below', 'bad');
   }
 }
 
 // ── APPEND SHEET ──────────────────────────────────────────────────────────
 function openAppendSheet() {
+  if (!curFile) return;
   document.getElementById('ap-code').value = '';
   document.getElementById('ap-msg').value  = 'Append to ' + curFile;
   document.getElementById('append-sheet-bg').classList.remove('hidden');
 }
 
 async function submitAppend() {
+  if (!curFile) return;
   var content = document.getElementById('ap-code').value.trim();
   var msg     = document.getElementById('ap-msg').value || ('Append to ' + curFile);
   if (!content) return;
@@ -2099,7 +2168,7 @@ function setMode(m) {
 }
 
 async function submitUpload() {
-  var path    = document.getElementById('up-path').value.trim();
+  var path    = document.getElementById('up-path').value.trim().replace(/^\/+/, '');
   var content = document.getElementById('up-code').value;
   var msg     = document.getElementById('up-msg').value || (upMode + ': ' + path);
   if (!path || !content) { toast('Fill in path + code', 'bad'); return; }
@@ -2185,9 +2254,9 @@ function toast(msg, type) {
   type = type || '';
   var el = document.getElementById('toast');
   el.textContent = msg;
-  el.className   = 'toast show ' + type;
+  el.className   = 'show ' + type;
   clearTimeout(_tt);
-  _tt = setTimeout(function() { el.classList.remove('show'); }, 3000);
+  _tt = setTimeout(function() { el.classList.remove('show'); }, type === 'bad' ? 5500 : 3000);
 }
 
 // ── FIND AND REPLACE ──────────────────────────────────────────────────────
@@ -2445,7 +2514,7 @@ async function cfApi(path, opts) {
     body: JSON.stringify(Object.assign({ action: 'cf', cfPath: path, cfOpts: opts || {} }))
   });
   if (r.status === 401) { localStorage.removeItem(K_PW); location.reload(); }
-  var d = await r.json();
+  var d = await parseJsonSafe(r);
   if (!r.ok) throw new Error(d.error || 'CF API error');
   return d;
 }
@@ -2470,7 +2539,7 @@ async function loadCfWorkers(forceRefresh) {
     localStorage.setItem(K_CF_WORKERS, JSON.stringify(workers));
     renderCfWorkers(workers);
   } catch(e) {
-    listEl.innerHTML = '<div class="tree-loading" style="color:var(--error)">Error: ' + e.message + '<br><span style="font-size:11px;color:var(--dim)">Check CF_ACCOUNT_ID + CF_API_TOKEN secrets</span></div>';
+    listEl.innerHTML = '<div class="tree-loading" style="color:var(--error)">Error: ' + escHtml(e.message) + '<br><span style="font-size:11px;color:var(--dim)">Check CF_ACCOUNT_ID + CF_API_TOKEN secrets</span></div>';
   }
 }
 
@@ -2486,8 +2555,8 @@ function renderCfWorkers(workers) {
     row.className = 'cf-worker-row';
     var d = w.modified ? new Date(w.modified).toLocaleDateString(undefined, {month:'short',day:'numeric'}) : '';
     row.innerHTML = '<div class="cf-worker-dot"></div>'
-      + '<div class="cf-worker-name">' + w.id + '</div>'
-      + (d ? '<div class="cf-worker-tag">' + d + '</div>' : '');
+      + '<div class="cf-worker-name">' + escHtml(w.id) + '</div>'
+      + (d ? '<div class="cf-worker-tag">' + escHtml(d) + '</div>' : '');
     row.addEventListener('click', function() { openCfWorker(w.id); });
     listEl.appendChild(row);
   });
@@ -2507,10 +2576,12 @@ async function openCfWorker(workerName) {
   var fv = document.getElementById('file-view');
   fv.classList.remove('hidden');
   document.getElementById('fab').classList.add('hidden');
+  document.getElementById('bar-masscopy').classList.add('hidden');
+  document.getElementById('bar-append-btn').style.display = 'none';
   document.getElementById('fv-name').textContent = workerName;
   document.getElementById('fv-path').textContent = 'workers/' + workerName;
   document.getElementById('fv-lines').textContent = '';
-  document.getElementById('fv-loading').classList.remove('hidden');
+  resetFileLoadingSpinner('Loading worker...');
   document.getElementById('fv-content').classList.add('hidden');
   document.getElementById('fv-msg').value = 'Update ' + workerName;
   document.getElementById('fnr-toggle-btn').style.display = 'none';
@@ -2528,9 +2599,8 @@ async function openCfWorker(workerName) {
     document.getElementById('fv-edit').classList.add('hidden');
     document.getElementById('fv-content').classList.remove('hidden');
     showBar('view');
-    document.getElementById('fnr-toggle-btn').style.display = 'none';
   } catch(e) {
-    document.getElementById('fv-loading').innerHTML = '<div style="color:var(--error)">Error: ' + e.message + '</div>';
+    document.getElementById('fv-loading').innerHTML = '<div style="color:var(--error)">Error: ' + escHtml(e.message) + '</div>';
   }
 }
 
@@ -2544,22 +2614,11 @@ async function commitCfWorker() {
     document.getElementById('fv-code').textContent = content;
     cfWorkerScript = content;
     curOrigContent = content;
+    updateLineCount(content);
     cancelEdit();
   } catch(e) { toast('Deploy error: ' + e.message, 'bad'); }
   btn.textContent = 'Commit Changes'; btn.disabled = false;
 }
-
-var _origCommitFile = commitFile;
-commitFile = async function() {
-  if (cfEditingWorker && !curFile) { await commitCfWorker(); return; }
-  await _origCommitFile();
-};
-
-var _origBackToTree = backToTree;
-backToTree = function() {
-  cfEditingWorker = null; cfWorkerScript = null;
-  _origBackToTree();
-};
 
 // ── SELECTION, MASS COPY & PROJECT BACKUP ─────────────────────────────────
 function startBackupFlow() {
