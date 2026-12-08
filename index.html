@@ -73,9 +73,6 @@ body::after{width:260px;height:260px;background:rgba(100,223,223,0.08);bottom:-7
 
 /* TREE VIEW */
 #tree-view{padding-bottom:110px}
-.gesture-strip{margin:10px 12px 6px;padding:8px 12px;background:var(--s2);border:1px solid var(--border);border-radius:12px;display:flex;align-items:center;justify-content:space-between;font-size:10.5px;color:var(--dim);font-weight:500}
-.gesture-strip span{display:flex;align-items:center;gap:4px}
-.gesture-strip strong{color:var(--teal);font-weight:600}
 .tree-wrap{padding:4px 10px}
 
 /* FILE ROWS */
@@ -95,19 +92,7 @@ body::after{width:260px;height:260px;background:rgba(100,223,223,0.08);bottom:-7
 .t-check{display:none;align-items:center;justify-content:center;width:22px;height:22px;flex-shrink:0}
 .t-check input{width:17px;height:17px;accent-color:var(--pink);cursor:pointer;border-radius:5px}
 
-/* SWIPE HINT STRIP */
-.t-item .swipe-hint-l{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(251,191,36,0.16);transition:width 0.08s;border-radius:14px 0 0 14px;display:flex;align-items:center;padding-left:10px;overflow:hidden;font-size:11px;color:var(--warn);font-weight:700;white-space:nowrap}
-.t-item .swipe-hint-r{position:absolute;right:0;top:0;bottom:0;width:0;background:rgba(74,222,128,0.14);transition:width 0.08s;border-radius:0 14px 14px 0;display:flex;align-items:center;justify-content:flex-end;padding-right:10px;overflow:hidden;font-size:11px;color:var(--success);font-weight:700;white-space:nowrap}
-
 .tree-loading{padding:64px 20px;text-align:center;color:var(--dim);font-size:13.5px;display:flex;flex-direction:column;align-items:center;gap:12px}
-
-/* PRESS COMMIT RING */
-.t-item.pc-pressing{background:rgba(255,107,157,0.1);border-color:rgba(255,107,157,0.3)}
-.t-item.pc-pressing .t-name{color:var(--pink)}
-.pc-ring-wrap{position:relative;width:22px;height:22px;flex-shrink:0;display:flex;align-items:center;justify-content:center}
-.pc-ring-wrap svg.ring-svg{position:absolute;inset:-4px;width:30px;height:30px;transform:rotate(-90deg);pointer-events:none}
-.pc-ring-wrap svg.ring-svg circle{fill:none;stroke:var(--pink);stroke-width:2.2;stroke-dasharray:62.8;stroke-dashoffset:62.8;stroke-linecap:round;transition:stroke-dashoffset 0.05s linear}
-.pc-ring-wrap .t-icon-inner{display:flex;align-items:center;justify-content:center;color:var(--pink)}
 
 /* PC BUBBLE */
 #pc-overlay{position:fixed;inset:0;z-index:900;display:flex;align-items:flex-end;justify-content:center;pointer-events:none;padding:0 12px calc(18px + env(safe-area-inset-bottom,0px))}
@@ -199,6 +184,10 @@ body::after{width:260px;height:260px;background:rgba(100,223,223,0.08);bottom:-7
 .patch-badge.err{background:rgba(251,113,133,0.16);color:var(--error)}
 .patch-err-msg{margin-top:6px;font-size:11px;color:var(--error);font-family:var(--mono);line-height:1.4;word-break:break-word}
 .patch-warn-msg{margin-top:6px;font-size:11px;color:var(--warn);font-family:var(--sans);font-weight:600;line-height:1.4}
+.patch-result-box{margin-top:10px;padding:10px;border-radius:11px;background:rgba(255,255,255,0.03);border:1px solid var(--border);font-size:12px;line-height:1.5}
+.patch-result-box .ok-line{color:var(--success);font-weight:700;font-family:var(--mono);font-size:11.5px;word-break:break-all}
+.patch-result-box .bad-line{color:var(--error);font-weight:700;font-family:var(--mono);font-size:11.5px;word-break:break-all}
+.patch-result-box .res-head{font-weight:700;margin:6px 0 3px}
 .patch-card-actions{margin-top:7px;display:flex;gap:6px;flex-wrap:wrap}
 .diff-box{margin-top:8px;background:#080910;border:1px solid var(--border);border-radius:8px;padding:7px 8px;font-family:var(--mono);font-size:10.5px;line-height:1.45;max-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-all}
 .diff-hunk-hdr{color:var(--teal);font-weight:600;margin-top:4px;margin-bottom:2px;font-size:10px}
@@ -342,11 +331,6 @@ body::after{width:260px;height:260px;background:rgba(100,223,223,0.08);bottom:-7
 
   <div id="content">
     <div class="view" id="tree-view">
-      <div class="gesture-strip">
-        <span><strong>TAP</strong> open</span>
-        <span><strong>2× TAP</strong> append</span>
-        <span><strong>HOLD / SWIPE</strong> paste</span>
-      </div>
       <div class="tree-wrap" id="tree-wrap">
         <div class="tree-loading">
           <div style="color:var(--dim)">Tap the repository pill above to load files</div>
@@ -516,6 +500,7 @@ body::after{width:260px;height:260px;background:rgba(100,223,223,0.08);bottom:-7
         <span id="patch-hunks-text" style="font-family:var(--mono);font-size:11px;color:var(--dim)">0 blocks</span>
       </div>
       <div class="patch-file-list" id="patch-file-list"></div>
+      <div class="patch-result-box hidden" id="patch-result-box"></div>
     </div>
 
     <div class="f-label">Commit message (optional)</div>
@@ -667,11 +652,6 @@ var fnrMatches = [];
 var fnrCurrent = -1;
 var fnrOpen    = false;
 
-var PC_HOLD_MS   = 650;
-var PC_STEPS     = 60;
-var DBL_TAP_MS   = 300;
-var SWIPE_THRESH = 55;
-
 var _pcHideTimer = null;
 
 var massCopyMode = false;
@@ -679,10 +659,12 @@ var selectedFiles = new Set();
 
 // Patch state tracking (prevents double-apply on retry & holds dry-run diff)
 var patchDoneFiles = new Set();
-var lastDryRunResults = null;
 
 var UNIVERSAL_PATCH_PROMPT = [
-  'Output ONLY patches inside ONE fenced code block (no full files). Put FILE:, markers, and code on separate lines drop separate patches for each file/s:',
+  'Output ONLY patches (never full files). Use ONE separate fenced code block per file:',
+  '- All patches for the same file go together inside that file\'s single code block (10 patches for one file = 1 block).',
+  '- Never put patches for two different files in the same code block (2 files = 2 blocks).',
+  '- Each block starts with a FILE: line. Put FILE:, markers, and code on separate lines.',
   '',
   'FILE: path/to/file',
   '<<<<<<< SEARCH',
@@ -691,15 +673,14 @@ var UNIVERSAL_PATCH_PROMPT = [
   'replacement lines',
   '>>>>>>> REPLACE',
   '',
-  'To insert between existing lines without replacing them:',
-  'FILE: path/to/file',
+  'To insert between existing lines without replacing them (same file block):',
   '<<<<<<< INSERT_AFTER',
   'exact anchor lines',
   '=======',
   'new lines to insert',
   '>>>>>>> INSERT',
   '',
-  'To create a new file:',
+  'To create a new file (its own block):',
   'FILE: path/to/newfile (NEW)',
   '<<<<<<< NEW_FILE',
   'full new file content',
@@ -880,9 +861,7 @@ function renderLevel(obj, el) {
     if (!isDir && selectedFiles.has(node._path)) row.classList.add('selected-row');
 
     var checkHtml = isDir ? '' : '<span class="t-check" style="display:' + (massCopyMode ? 'flex' : 'none') + '"><input type="checkbox"></span>';
-    row.innerHTML = '<span class="swipe-hint-l">PASTE</span>'
-      + '<span class="swipe-hint-r">PASTE</span>'
-      + checkHtml
+    row.innerHTML = checkHtml
       + '<span class="t-icon">' + fileIconSvg(ext, isDir, false) + '</span>'
       + '<span class="t-name">' + name + '</span>'
       + (isDir ? '<span class="t-chevron"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></span>' : '');
@@ -932,90 +911,6 @@ function fileIconSvg(ext, isDir, isOpen) {
 }
 
 function attachGestures(row, path, name) {
-  var startX = 0, startY = 0, startTime = 0;
-  var pressTimer = null;
-  var pressStep  = 0;
-  var lastTap    = 0;
-  var singleTimer = null;
-  var didLongPress = false;
-  var didSwipe     = false;
-  var swipeDir     = 0;
-  var hintL = row.querySelector('.swipe-hint-l');
-  var hintR = row.querySelector('.swipe-hint-r');
-
-  function startPress(e) {
-    if (massCopyMode) return;
-    if (e.touches && e.touches.length > 1) return;
-    startX = e.touches ? e.touches[0].clientX : e.clientX;
-    startY = e.touches ? e.touches[0].clientY : e.clientY;
-    startTime    = Date.now();
-    didLongPress = false;
-    didSwipe     = false;
-    swipeDir     = 0;
-    pressStep    = 0;
-
-    var iconEl = row.querySelector('.t-icon');
-    if (iconEl) {
-      var ih = iconEl.innerHTML;
-      iconEl.outerHTML = '<div class="pc-ring-wrap"><span class="t-icon-inner">' + ih + '</span>'
-        + '<svg class="ring-svg" viewBox="0 0 26 26"><circle cx="13" cy="13" r="10"/></svg></div>';
-    }
-    row.classList.add('pc-pressing');
-
-    var circle = row.querySelector('.pc-ring-wrap circle');
-    pressTimer = setInterval(function() {
-      pressStep++;
-      if (circle) circle.style.strokeDashoffset = String(62.8 * (1 - pressStep / PC_STEPS));
-      if (pressStep >= PC_STEPS) {
-        clearInterval(pressTimer); pressTimer = null;
-        didLongPress = true;
-        restoreRow(row);
-        triggerPasteCommit(path, name);
-      }
-    }, PC_HOLD_MS / PC_STEPS);
-  }
-
-  function cancelPress() {
-    if (pressTimer) { clearInterval(pressTimer); pressTimer = null; }
-    restoreRow(row);
-  }
-
-  function onTouchMove(e) {
-    if (massCopyMode) return;
-    var dx = e.touches[0].clientX - startX;
-    var dy = e.touches[0].clientY - startY;
-    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) cancelPress();
-    if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 0.7) {
-      didSwipe = true;
-      swipeDir = dx < 0 ? -1 : 1;
-      var prog = Math.min(Math.abs(dx) / 120, 1);
-      if (dx > 0 && hintL) hintL.style.width = (prog * 80) + 'px';
-      if (dx < 0 && hintR) hintR.style.width = (prog * 80) + 'px';
-    }
-  }
-
-  function onTouchEnd(e) {
-    cancelPress();
-    if (hintL) hintL.style.width = '0';
-    if (hintR) hintR.style.width = '0';
-    if (didLongPress || massCopyMode) return;
-    var dx = e.changedTouches[0].clientX - startX;
-    var dy = e.changedTouches[0].clientY - startY;
-    var dt = Date.now() - startTime;
-    if (didSwipe && dt < 700 && Math.abs(dx) >= SWIPE_THRESH && Math.abs(dx) > Math.abs(dy) * 0.9) {
-      triggerPasteCommit(path, name);
-      return;
-    }
-  }
-
-  row.addEventListener('touchstart',  startPress,   { passive: true });
-  row.addEventListener('touchmove',   onTouchMove,  { passive: true });
-  row.addEventListener('touchend',    onTouchEnd,   { passive: true });
-  row.addEventListener('touchcancel', cancelPress,  { passive: true });
-  row.addEventListener('mousedown',   startPress);
-  row.addEventListener('mouseup',     cancelPress);
-  row.addEventListener('mouseleave',  cancelPress);
-
   row.addEventListener('click', function(e) {
     if (massCopyMode) {
       if (e.target.tagName === 'INPUT' && e.target.type === 'checkbox') return;
@@ -1026,27 +921,8 @@ function attachGestures(row, path, name) {
       }
       return;
     }
-    if (didLongPress || (didSwipe && Math.abs(swipeDir) > 0)) return;
-    var now = Date.now();
-    var gap = now - lastTap;
-    lastTap = now;
-    if (gap < DBL_TAP_MS && gap > 0) {
-      clearTimeout(singleTimer); singleTimer = null; lastTap = 0;
-      triggerAppendCommit(path, name);
-    } else {
-      clearTimeout(singleTimer);
-      singleTimer = setTimeout(function() { singleTimer = null; openFile(path, name); }, DBL_TAP_MS);
-    }
+    openFile(path, name);
   });
-}
-
-function restoreRow(row) {
-  row.classList.remove('pc-pressing');
-  var wrap = row.querySelector('.pc-ring-wrap');
-  if (wrap) {
-    var inner = wrap.querySelector('.t-icon-inner').innerHTML;
-    wrap.outerHTML = '<span class="t-icon">' + inner + '</span>';
-  }
 }
 
 async function openFile(path, name) {
@@ -1302,9 +1178,9 @@ async function pastePatchInput() {
 function clearPatchInput() {
   document.getElementById('patch-input').value = '';
   patchDoneFiles.clear();
-  lastDryRunResults = null;
   document.getElementById('patch-preview-card').classList.add('hidden');
   document.getElementById('patch-file-list').innerHTML = '';
+  clearPatchResultBox();
   document.getElementById('patch-verify-btn').disabled = true;
   document.getElementById('patch-apply-btn').disabled = true;
   document.getElementById('patch-apply-text').textContent = 'Verify & Commit';
@@ -1312,7 +1188,6 @@ function clearPatchInput() {
 
 function onPatchInputChanged() {
   patchDoneFiles.clear();
-  lastDryRunResults = null;
   previewParsedPatch();
 }
 
@@ -1331,6 +1206,10 @@ function isSafeRepoPath(p) {
 function sanitizeRawPatchText(rawText) {
   var text = normNL(rawText || '');
   text = text.replace(/^\s*```[a-zA-Z0-9_-]*\s*\n/, '').replace(/\n```\s*$/, '');
+  // Multiple per-file code blocks: drop fence lines that sit between a closed block and the next FILE: header
+  text = text.replace(/\n[ \t]*```[ \t]*\n+(?:[ \t]*\n)*[ \t]*```[a-zA-Z0-9_-]*[ \t]*(?=\n)/g, '\n');
+  text = text.replace(/(>{5,}[ \t]*(?:REPLACE|INSERT|NEW_FILE|END)[ \t]*)\n[ \t]*```[a-zA-Z0-9_-]*[ \t]*(?=\n|$)/gi, '$1');
+  text = text.replace(/^[ \t]*```[a-zA-Z0-9_-]*[ \t]*\n(?=[ \t]*(?:\/\/\s*|#\s*|\*\*)?FILE\s*:)/gmi, '');
   text = text.replace(/^((?:\/\/\s*|#\s*|\*\*)?FILE\s*:\s*[^\n<]+?)[ \t]+(<{5,}[ \t]*(?:SEARCH|INSERT_AFTER|INSERT_BEFORE|INSERT|NEW_FILE)\b.*)$/gmi, '$1\n$2');
   return text;
 }
@@ -1474,6 +1353,7 @@ function previewParsedPatch() {
   var totalHunks = 0;
 
   list.innerHTML = '';
+  clearPatchResultBox();
   parsed.forEach(function(item, idx) {
     totalHunks += item.hunks.length;
     if (item.parseErrors.length > 0 || item.hunks.length === 0) hasSyntaxErrors = true;
@@ -1520,9 +1400,10 @@ function previewParsedPatch() {
   document.getElementById('patch-hunks-text').textContent = totalHunks + ' block' + (totalHunks > 1 ? 's' : '');
 
   card.classList.remove('hidden');
-  verifyBtn.disabled = hasSyntaxErrors;
-  applyBtn.disabled = hasSyntaxErrors;
-  btnTxt.textContent = hasSyntaxErrors ? 'Fix Patch Errors First' : ('Verify & Commit (' + parsed.length + ')');
+  var validCount = parsed.filter(function(it) { return it.parseErrors.length === 0 && it.hunks.length > 0; }).length;
+  verifyBtn.disabled = validCount === 0;
+  applyBtn.disabled = validCount === 0;
+  btnTxt.textContent = validCount === 0 ? 'Fix Patch Errors First' : ('Verify & Commit (' + validCount + (hasSyntaxErrors ? ' of ' + parsed.length : '') + ')');
 }
 
 function adaptIndent(payload, anchorFirstLine, searchFirstLine) {
@@ -1752,10 +1633,11 @@ function buildAutoFixPromptForFile(filePath, errorMessage, failedSearch, remoteC
     snippet = lines.slice(from, to).map(function(l, idx) { return (from + idx + 1) + ': ' + l; }).join('\n');
   }
 
+  if (!snippet) snippet = '(file content not fetched - the patch could not be parsed; fix the patch format)';
   return [
     'Patch failed on `' + filePath + '` with error: ' + errorMessage,
     'Here is the current live section of `' + filePath + '` (with line numbers for reference—do NOT include line numbers in your patch).',
-    'Output ONLY the corrected patch block using FILE:, <<<<<<< SEARCH, =======, and >>>>>>> REPLACE on separate lines:',
+    'Output ONLY the corrected patch for this one file in ONE code block (all its fixes together) using FILE:, <<<<<<< SEARCH, =======, and >>>>>>> REPLACE on separate lines:',
     '',
     '```',
     snippet,
@@ -1785,9 +1667,12 @@ async function executeDryRunPhase() {
 
     if (badge) { badge.className = 'patch-badge ready'; badge.textContent = 'Checking...'; }
 
-    if (item.parseErrors.length > 0) {
+    if (item.parseErrors.length > 0 || item.hunks.length === 0) {
+      if (!item.parseErrors.length) item.parseErrors.push('No patch blocks found for this file');
       allOk = false;
-      results.push({ item: item, ok: false, error: item.parseErrors.join(' | ') });
+      var peObj = { item: item, ok: false, error: item.parseErrors.join(' | '), failedSearch: '', remoteCode: '' };
+      renderCardResult(card, badge, peObj);
+      results.push(peObj);
       continue;
     }
 
@@ -1811,8 +1696,9 @@ async function executeDryRunPhase() {
       } else {
         allOk = false;
         var errMsg = fetchErr.status === 404 ? 'File not found in repo (add (NEW) to create)' : fetchErr.message;
-        renderCardResult(card, badge, { ok: false, error: errMsg });
-        results.push({ item: item, ok: false, error: errMsg });
+        var feObj = { item: item, ok: false, error: errMsg, failedSearch: '', remoteCode: '' };
+        renderCardResult(card, badge, feObj);
+        results.push(feObj);
         continue;
       }
     }
@@ -1820,8 +1706,9 @@ async function executeDryRunPhase() {
     if (existsOnRemote && isNewRequested) {
       allOk = false;
       var existErr = 'File already exists (remove (NEW) and use SEARCH/REPLACE to edit)';
-      renderCardResult(card, badge, { ok: false, error: existErr });
-      results.push({ item: item, ok: false, error: existErr });
+      var exObj = { item: item, ok: false, error: existErr, failedSearch: '', remoteCode: '' };
+      renderCardResult(card, badge, exObj);
+      results.push(exObj);
       continue;
     }
 
@@ -1861,7 +1748,6 @@ async function executeDryRunPhase() {
     }
   }
 
-  lastDryRunResults = results;
   return { allOk: allOk, results: results };
 }
 
@@ -1958,12 +1844,72 @@ async function verifyDryRunPatches() {
 
   verifyBtn.disabled = false;
   verifyBtn.textContent = 'Preview Diff';
-  applyBtn.disabled = !check.allOk;
+  var okCount = check.results.filter(function(r) { return r.ok && !r.skipped; }).length;
+  applyBtn.disabled = okCount === 0;
 
   if (check.allOk) {
     toast('All files verified — review diff and commit!', 'ok');
+  } else if (okCount > 0) {
+    toast(okCount + ' file(s) verified, ' + (check.results.length - okCount) + ' failed — Commit applies the verified ones.', 'bad');
   } else {
-    toast('Dry run failed — nothing committed. Tap Copy Auto-Fix Prompt.', 'bad');
+    toast('Dry run failed — nothing to commit. Tap Copy Auto-Fix Prompt.', 'bad');
+  }
+}
+
+function clearPatchResultBox() {
+  var box = document.getElementById('patch-result-box');
+  if (!box) return;
+  box.innerHTML = '';
+  box.classList.add('hidden');
+}
+
+function buildCombinedFixPrompt(failed) {
+  var parts = failed.map(function(f) {
+    return buildAutoFixPromptForFile(f.item.path, f.error, f.failedSearch, f.remoteCode);
+  });
+  if (parts.length === 1) return parts[0];
+  return 'Several files failed to patch. Reply with ONE separate code block per file (all fixes for a file together in its own block):\n\n' + parts.join('\n\n---\n\n');
+}
+
+function renderPatchResultBox(committed, failed) {
+  var box = document.getElementById('patch-result-box');
+  box.innerHTML = '';
+  box.classList.remove('hidden');
+
+  if (committed.length) {
+    var h1 = document.createElement('div');
+    h1.className = 'res-head';
+    h1.style.color = 'var(--success)';
+    h1.textContent = 'Committed ' + committed.length + ' file' + (committed.length > 1 ? 's' : '') + ' successfully:';
+    box.appendChild(h1);
+    committed.forEach(function(c) {
+      var l = document.createElement('div');
+      l.className = 'ok-line';
+      l.textContent = '✓ ' + c.item.path + ' (' + c.item.hunks.length + ' block' + (c.item.hunks.length > 1 ? 's' : '') + ')';
+      box.appendChild(l);
+    });
+  }
+
+  if (failed.length) {
+    var h2 = document.createElement('div');
+    h2.className = 'res-head';
+    h2.style.color = 'var(--error)';
+    h2.textContent = failed.length + ' file' + (failed.length > 1 ? 's' : '') + ' failed (not modified):';
+    box.appendChild(h2);
+    failed.forEach(function(f) {
+      var l = document.createElement('div');
+      l.className = 'bad-line';
+      l.textContent = '✗ ' + f.item.path;
+      box.appendChild(l);
+    });
+    var row = document.createElement('div');
+    row.className = 'patch-card-actions';
+    var btn = document.createElement('button');
+    btn.className = 'mini-pill-btn warn';
+    btn.textContent = 'Copy Fix Prompt for Failed';
+    btn.onclick = function() { copyTextSafe(buildCombinedFixPrompt(failed), 'Copied fix prompt for ' + failed.length + ' failed file' + (failed.length > 1 ? 's' : '')); };
+    row.appendChild(btn);
+    box.appendChild(row);
   }
 }
 
@@ -1972,62 +1918,66 @@ async function applyAllPatches() {
   var applyBtn  = document.getElementById('patch-apply-btn');
   var btnTxt    = document.getElementById('patch-apply-text');
 
-  verifyBtn.disabled = true;
-  applyBtn.disabled = true;
-  btnTxt.textContent = 'Dry-Running All Files...';
-
-  // Phase 1: Always run full dry-run across all files before committing a single byte
-  var check = await executeDryRunPhase();
-  if (!check.allOk) {
+  function resetBtns() {
     verifyBtn.disabled = false;
     applyBtn.disabled = false;
     btnTxt.textContent = 'Verify & Commit';
-    toast('Aborted: fix failed file first (0 files modified)', 'bad');
+  }
+
+  verifyBtn.disabled = true;
+  applyBtn.disabled = true;
+  btnTxt.textContent = 'Dry-Running All Files...';
+  clearPatchResultBox();
+
+  // Phase 1: dry-run every file. Each file is independent: failures never block other files.
+  var check = await executeDryRunPhase();
+  var okResults = check.results.filter(function(r) { return r.ok && !r.skipped; });
+  var failedDry = check.results.filter(function(r) { return !r.ok; });
+
+  if (!okResults.length) {
+    resetBtns();
+    if (failedDry.length) renderPatchResultBox([], failedDry);
+    toast(failedDry.length ? 'Nothing committed: all files failed. Tap Copy Fix Prompt.' : 'Nothing to commit', 'bad');
     return;
   }
 
   // Size sanity check (>30% shrink guard)
-  var warnings = check.results.filter(function(r) { return !r.skipped && r.sizeWarn; });
+  var warnings = okResults.filter(function(r) { return r.sizeWarn; });
   if (warnings.length > 0) {
     var warnList = warnings.map(function(w) { return w.item.path + ': ' + w.sizeWarn; }).join('\n');
     if (!confirm('Size Sanity Warning:\n\n' + warnList + '\n\nCommit anyway?')) {
-      verifyBtn.disabled = false;
-      applyBtn.disabled = false;
-      btnTxt.textContent = 'Verify & Commit';
+      resetBtns();
       return;
     }
   }
 
   // Unsaved open-editor guard
   if (curFile) {
-    var openTarget = check.results.find(function(r) { return !r.skipped && r.item.path === curFile; });
+    var openTarget = okResults.find(function(r) { return r.item.path === curFile; });
     if (openTarget) {
       var editorVal = document.getElementById('fv-textarea').value;
       if (curOrigContent && editorVal !== curOrigContent) {
         if (!confirm('You have unsaved edits in ' + curFile + '. Overwrite them with the patched file?')) {
-          verifyBtn.disabled = false;
-          applyBtn.disabled = false;
-          btnTxt.textContent = 'Verify & Commit';
+          resetBtns();
           return;
         }
       }
     }
   }
 
-  // Phase 2: Atomic commit loop
+  // Phase 2: commit every verified file
   var customMsg = document.getElementById('patch-msg').value.trim();
-  var toCommit = check.results.filter(function(r) { return !r.skipped; });
-  var successCount = 0;
-  var failCount = 0;
+  var committed = [];
+  var failed = failedDry.slice();
   var createdNewFile = false;
 
-  for (var i = 0; i < toCommit.length; i++) {
-    var res = toCommit[i];
+  for (var i = 0; i < okResults.length; i++) {
+    var res = okResults[i];
     var origIdx = check.results.indexOf(res);
     var card = document.getElementById('patch-card-' + origIdx);
     var badge = document.getElementById('patch-badge-' + origIdx);
 
-    btnTxt.textContent = 'Committing ' + (i + 1) + '/' + toCommit.length + '...';
+    btnTxt.textContent = 'Committing ' + (i + 1) + '/' + okResults.length + '...';
     if (badge) { badge.className = 'patch-badge ready'; badge.textContent = 'Committing...'; }
 
     try {
@@ -2043,7 +1993,7 @@ async function applyAllPatches() {
 
       var uploadRes = await api(payload);
       patchDoneFiles.add(res.item.path);
-      successCount++;
+      committed.push(res);
 
       if (card) card.classList.add('is-done');
       if (badge) {
@@ -2064,23 +2014,22 @@ async function applyAllPatches() {
         }
       }
     } catch(e) {
-      failCount++;
       if (card) card.classList.add('has-error');
       if (badge) { badge.className = 'patch-badge err'; badge.textContent = 'Commit Failed'; }
+      failed.push({ item: res.item, ok: false, error: 'Commit failed: ' + e.message, failedSearch: '', remoteCode: res.originalCode || '' });
     }
   }
 
-  verifyBtn.disabled = false;
-  applyBtn.disabled = false;
-  btnTxt.textContent = 'Verify & Commit';
-
+  resetBtns();
   if (createdNewFile) loadTree();
+  renderPatchResultBox(committed, failed);
 
-  if (failCount === 0) {
-    toast('Patched ' + successCount + ' file' + (successCount > 1 ? 's' : '') + '!', 'ok');
-    setTimeout(function() { closeSheet('patch-sheet-bg'); }, 750);
+  var n = committed.length;
+  if (!failed.length) {
+    toast('Patched ' + n + ' file' + (n > 1 ? 's' : '') + '!', 'ok');
+    setTimeout(function() { closeSheet('patch-sheet-bg'); }, 1600);
   } else {
-    toast('Committed ' + successCount + ', failed ' + failCount + ' (tap Commit again to retry remaining)', 'bad');
+    toast(n + ' committed, ' + failed.length + ' failed — see summary below', 'bad');
   }
 }
 
@@ -2406,61 +2355,6 @@ function hidePcBubbleAfter(ms) {
   _pcHideTimer = setTimeout(function() {
     document.getElementById('pc-bubble').classList.remove('show');
   }, ms);
-}
-
-// ── APPEND COMMIT (double-tap) ────────────────────────────────────────────
-async function triggerAppendCommit(path, name) {
-  if (navigator.vibrate) navigator.vibrate([20, 30, 20]);
-  showPcBubble('AppendCommit', path, '');
-  var clipText;
-  try { clipText = await navigator.clipboard.readText(); }
-  catch(e) { showPcBubble('Clipboard denied', 'Allow clipboard access', 'error'); hidePcBubbleAfter(2800); return; }
-  if (!clipText || !clipText.trim()) { showPcBubble('Clipboard empty', 'Copy some code first', 'error'); hidePcBubbleAfter(2400); return; }
-  showPcBubble('Fetching...', path, '');
-  var existing, sha;
-  try {
-    var d    = await api({ action: getAction('get'), path: path });
-    sha      = d.sha;
-    existing = b64DecodeStrict(d.content);
-  } catch(e) { showPcBubble('Fetch failed', e.message, 'error'); hidePcBubbleAfter(2800); return; }
-
-  showPcBubble('Appending...', path, '');
-  var sep      = existing.endsWith('\n') ? '' : '\n';
-  var newText  = existing + sep + clipText;
-  var lc       = clipText.split('\n').length;
-  var msg      = 'AppendCommit: append to ' + name + ' +' + lc + ' line' + (lc !== 1 ? 's' : '');
-  try { await api({ action: getAction('upload'), path: path, content: newText, message: msg, sha: sha }); }
-  catch(e) { showPcBubble('Commit failed', e.message, 'error'); hidePcBubbleAfter(2800); return; }
-  if (navigator.vibrate) navigator.vibrate([30, 20, 30, 20, 60]);
-  showPcBubble('Appended!', msg, 'success');
-  hidePcBubbleAfter(2200);
-}
-
-// ── PASTE COMMIT (long press / swipe) ─────────────────────────────────────
-async function triggerPasteCommit(path, name) {
-  if (navigator.vibrate) navigator.vibrate([30, 40, 60]);
-  showPcBubble('PasteCommit', path, '');
-  var clipText;
-  try { clipText = await navigator.clipboard.readText(); }
-  catch(e) { showPcBubble('Clipboard denied', 'Allow clipboard access', 'error'); hidePcBubbleAfter(2800); return; }
-  if (!clipText || !clipText.trim()) { showPcBubble('Clipboard empty', 'Copy some code first', 'error'); hidePcBubbleAfter(2400); return; }
-
-  showPcBubble('Fetching...', path, '');
-  var sha;
-  try {
-    var d = await api({ action: getAction('get'), path: path });
-    sha   = d.sha;
-  } catch(e) { showPcBubble('Fetch failed', e.message, 'error'); hidePcBubbleAfter(2800); return; }
-
-  showPcBubble('Committing...', path, '');
-  var lc  = clipText.split('\n').length;
-  var msg = 'PasteCommit: replace ' + name + ' with ' + lc + ' line' + (lc !== 1 ? 's' : '');
-  try { await api({ action: getAction('upload'), path: path, content: clipText, message: msg, sha: sha }); }
-  catch(e) { showPcBubble('Commit failed', e.message, 'error'); hidePcBubbleAfter(2800); return; }
-
-  if (navigator.vibrate) navigator.vibrate([40, 30, 40, 30, 80]);
-  showPcBubble('Pasted!', msg, 'success');
-  hidePcBubbleAfter(2200);
 }
 
 // ── COPY FILE STRUCTURE ───────────────────────────────────────────────────
