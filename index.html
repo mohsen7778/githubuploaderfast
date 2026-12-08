@@ -1645,6 +1645,12 @@ function buildAutoFixPromptForFile(filePath, errorMessage, failedSearch, remoteC
   ].join('\n');
 }
 
+async function fetchRemoteFile(path) {
+  var d = await api({ action: getAction('get'), path: path });
+  if (!d || (!d.content && d.content !== '')) throw new Error('File content missing (may exceed 1MB API limit)');
+  return { text: b64DecodeStrict(d.content), sha: d.sha };
+}
+
 // Phase 1: Dry-run all files, render diff preview & auto-fix buttons on failure
 async function executeDryRunPhase() {
   var raw = document.getElementById('patch-input').value;
@@ -1681,21 +1687,44 @@ async function executeDryRunPhase() {
     var fileSha = null;
     var existsOnRemote = false;
 
+    var fetchErr = null;
     try {
-      var fileData = await api({ action: getAction('get'), path: item.path });
-      if (!fileData || (!fileData.content && fileData.content !== '')) {
-        throw new Error('File content missing (may exceed 1MB API limit)');
-      }
-      remoteCode = b64DecodeStrict(fileData.content);
+      var fileData = await fetchRemoteFile(item.path);
+      remoteCode = fileData.text;
       fileSha = fileData.sha;
       existsOnRemote = true;
-    } catch(fetchErr) {
+    } catch(e1) {
+      fetchErr = e1;
+      // Bare filename (e.g. "index.html") that lives in a subfolder: resolve it from the repo tree
+      if (e1.status === 404 && !isNewRequested) {
+        var suffix = '/' + item.path;
+        var matches = (latestTreeFlat || []).filter(function(n) {
+          return n.type === 'blob' && n.path.slice(-suffix.length) === suffix;
+        });
+        if (matches.length === 1) {
+          try {
+            var resolved = await fetchRemoteFile(matches[0].path);
+            item.path = matches[0].path;
+            remoteCode = resolved.text;
+            fileSha = resolved.sha;
+            existsOnRemote = true;
+            fetchErr = null;
+            var pEl = card && card.querySelector('.patch-file-path');
+            if (pEl) pEl.textContent = item.path;
+          } catch(e2) { fetchErr = e2; }
+        } else if (matches.length > 1) {
+          fetchErr = new Error('Ambiguous path. Use the full path: ' + matches.map(function(m) { return m.path; }).join(', '));
+        }
+      }
+    }
+
+    if (fetchErr) {
       if (fetchErr.status === 404 && isNewRequested) {
         existsOnRemote = false;
         remoteCode = '';
       } else {
         allOk = false;
-        var errMsg = fetchErr.status === 404 ? 'File not found in repo (add (NEW) to create)' : fetchErr.message;
+        var errMsg = fetchErr.status === 404 ? 'File not found in repo (use the full path from repo root, or add (NEW) to create)' : fetchErr.message;
         var feObj = { item: item, ok: false, error: errMsg, failedSearch: '', remoteCode: '' };
         renderCardResult(card, badge, feObj);
         results.push(feObj);
