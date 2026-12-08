@@ -1724,7 +1724,7 @@ async function executeDryRunPhase() {
         remoteCode = '';
       } else {
         allOk = false;
-        var errMsg = fetchErr.status === 404 ? 'File not found in repo (use the full path from repo root, or add (NEW) to create)' : fetchErr.message;
+        var errMsg = fetchErr.status === 404 ? ('GitHub 404 for "' + item.path + '" in repo "' + (getCurrentRepo() || '?') + '" (' + (fetchErr.message || 'Not Found') + '). Check the selected repo and full path, or add (NEW) to create.') : fetchErr.message;
         var feObj = { item: item, ok: false, error: errMsg, failedSearch: '', remoteCode: '' };
         renderCardResult(card, badge, feObj);
         results.push(feObj);
